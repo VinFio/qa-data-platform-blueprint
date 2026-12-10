@@ -1,0 +1,35 @@
+name: API data integrity
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  data-integrity:
+    name: Playwright API checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Upload HTML and JUnit reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: api-data-integrity-reports
+          path: |
+            playwright-report/
+            test-results/junit-results.xml
+          if-no-files-found: warn
+          retention-days: 14

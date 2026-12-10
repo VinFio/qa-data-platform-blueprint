@@ -1,0 +1,17 @@
+{
+  "name": "qa-data-platform-blueprint",
+  "version": "1.0.0",
+  "private": true,
+  "description": "API data integrity, requirements traceability, and release decisions for a simulated reinsurance ingestion service",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start:mock": "node app/mock-reinsurance-api.js",
+    "test": "playwright test",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}
