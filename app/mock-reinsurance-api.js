@@ -1,8 +1,8 @@
 const http = require('node:http');
 
-const port = Number(process.env.PORT ?? 4010);
+const { createReinsuranceStore } = require('./reinsurance-store');
+
 const currencies = new Set(['USD', 'GBP', 'EUR', 'BMD']);
-const batches = new Map();
 const idPattern = /^[A-Za-z0-9_-]{1,64}$/;
 
 function sendJson(res, status, payload) {
@@ -22,7 +22,7 @@ function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function ingestBatch(res, body) {
+function ingestBatch(res, body, store) {
   let batch;
   try {
     batch = JSON.parse(body);
@@ -34,7 +34,7 @@ function ingestBatch(res, body) {
       || !Array.isArray(batch.policies) || batch.policies.length === 0) {
     return reject(res, 400, 'SCHEMA_VALIDATION_FAILED', 'Provide a batch ID, a cedent code, and at least one policy.');
   }
-  if (batches.has(batch.batch_id)) {
+  if (store.findBatch(batch.batch_id)) {
     return reject(res, 409, 'DUPLICATE_BATCH', 'This batch ID has already been accepted.');
   }
 
@@ -79,27 +79,46 @@ function ingestBatch(res, body) {
     accepted_at: new Date().toISOString(),
   };
 
-  batches.set(batch.batch_id, summary);
+  if (!store.saveBatch(summary, batch.policies)) {
+    return reject(res, 409, 'DUPLICATE_BATCH', 'This batch ID has already been accepted.');
+  }
   return sendJson(res, 201, summary);
 }
 
-const server = http.createServer({ rejectNonStandardBodyWrites: true }, (req, res) => {
-  if (req.method === 'GET' && req.url === '/health') {
-    return sendJson(res, 200, { status: 'UP' });
-  }
-  if (req.method === 'POST' && req.url === '/api/v1/batches/ingest') {
-    let body = '';
-    req.setEncoding('utf8');
-    req.on('data', chunk => { body += chunk; });
-    req.on('end', () => ingestBatch(res, body));
-    return;
-  }
-  const lookup = req.method === 'GET' && req.url.match(/^\/api\/v1\/batches\/([A-Za-z0-9_-]{1,64})$/);
-  if (lookup) {
-    const summary = batches.get(lookup[1]);
-    return summary ? sendJson(res, 200, summary) : reject(res, 404, 'BATCH_NOT_FOUND', 'No accepted batch exists for this ID.');
-  }
-  return reject(res, 404, 'ROUTE_NOT_FOUND', 'This route does not exist.');
-});
+function createReinsuranceServer(databasePath = ':memory:') {
+  const store = createReinsuranceStore(databasePath);
+  const server = http.createServer({ rejectNonStandardBodyWrites: true }, (req, res) => {
+    if (req.method === 'GET' && req.url === '/health') {
+      return sendJson(res, 200, { status: 'UP' });
+    }
+    if (req.method === 'POST' && req.url === '/api/v1/batches/ingest') {
+      let body = '';
+      req.setEncoding('utf8');
+      req.on('data', chunk => { body += chunk; });
+      req.on('end', () => {
+        try {
+          ingestBatch(res, body, store);
+        } catch (error) {
+          console.error('Batch storage failed:', error.message);
+          reject(res, 500, 'INGESTION_FAILED', 'The batch could not be saved.');
+        }
+      });
+      return;
+    }
+    const lookup = req.method === 'GET' && req.url.match(/^\/api\/v1\/batches\/([A-Za-z0-9_-]{1,64})$/);
+    if (lookup) {
+      const summary = store.findBatch(lookup[1]);
+      return summary ? sendJson(res, 200, summary) : reject(res, 404, 'BATCH_NOT_FOUND', 'No accepted batch exists for this ID.');
+    }
+    return reject(res, 404, 'ROUTE_NOT_FOUND', 'This route does not exist.');
+  });
+  server.on('close', () => store.close());
+  return server;
+}
 
-server.listen(port, '127.0.0.1');
+if (require.main === module) {
+  const port = Number(process.env.PORT ?? 4010);
+  createReinsuranceServer(process.env.REINSURANCE_DB_PATH).listen(port, '127.0.0.1');
+}
+
+module.exports = { createReinsuranceServer };

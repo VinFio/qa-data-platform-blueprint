@@ -1,0 +1,4 @@
+policy_id,currency,sum_assured_minor,retained_amount_minor,ceded_amount_minor
+POL-1001,USD,10001,2500,7501
+POL-1002,USD,10001,2500,7501
+POL-1003,EUR,12000,5000,7000
