@@ -12,6 +12,7 @@
     "report": "playwright show-report"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.2"
+    "@playwright/test": "1.65.2",
+    "csv-parse": "7.0.3"
   }
 }
